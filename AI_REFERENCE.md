@@ -8,7 +8,7 @@ This document is optimized for AI assistants to understand and use `@codmir/task
 |--------|----------|---------|
 | Plan a request | `analyzeTask(provider, input, opts?)` | `const { analysis, call } = await analyzeTask(llm, { prompt })` |
 | Create the task | `createTask(input)` | `createTask({ id, prompt, analysis, runner: { kind: 'local' }, model: 'local', now: new Date(), analyzeCall: call })` |
-| Run it | `runTask(task, options)` | `const { claimed, task: done, deliverable } = await runTask(task, { provider: llm, onUpdate: save })` |
+| Run it | `runTask(task, options)` | `const { claimed, task: done, deliverable, notes } = await runTask(task, { provider: llm, onUpdate: save })` |
 | Answer its questions | `resumeWithAnswers(task, input)` | `resumeWithAnswers(task, { answer, analysis, now: new Date(), analyzeCall: call })` |
 | Fail a dead run | `isStalled(task, now)`, `markStalled(task, now)` | `if (isStalled(t, now)) t = markStalled(t, now)` |
 | Time left | `remainingMinutes(task, now)` | `const left = remainingMinutes(t, new Date())` |

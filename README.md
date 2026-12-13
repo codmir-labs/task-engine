@@ -517,9 +517,12 @@ planner that throws falls back to a one-step plan, and a verifier that throws fa
 | `stepMaxTokens` | `8192` | `maxTokens` of each plan step |
 | `price(model, input, output)` | none | Keeps `usage.costUsd`: see [Billing after the run](#billing-after-the-run) |
 
-It returns `{ claimed, task, deliverable }`. `claimed` is false when the task was not `queued`, or another runner
+It returns `{ claimed, task, deliverable, notes }`. `claimed` is false when the task was not `queued`, or another runner
 claimed it first: nothing ran. `deliverable` is the final step's text, every step's text when the final one failed,
-and `""` when nothing was produced.
+and `""` when nothing was produced. The final step writes the deliverable first and, only if it assumed something, a
+line `=== NOTES ===` (`NOTES_MARKER`) followed by its notes. `deliverable` is the part before that line, the only part
+the verifier judges, so a remark about an assumption cannot fail a criterion such as "exactly one sentence". `notes` is
+the part after it, `""` when there is none: show it to the person next to the result. `splitNotes(text)` does the split.
 
 ### `analyzeTask` options
 
@@ -569,7 +572,7 @@ Everything is exported from the package root.
 
 | Group | Exports |
 | --- | --- |
-| Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS`, `EARLIER_OUTPUT_CHARS`, `DELIVERABLE_CHARS` |
+| Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS`, `EARLIER_OUTPUT_CHARS`, `DELIVERABLE_CHARS`, `NOTES_MARKER`, `splitNotes` |
 | Analyze | `analyzeTask`, `buildAnalyzePrompt`, `parseAnalysis`, `fallbackAnalysis`, `extractJson`, `AnalysisSchema`, `ANALYZE_SYSTEM`, `ANALYZE_MAX_TOKENS`, `PLAN_MAX_STEPS` |
 | Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `previewOf` |
 | ETA and time | `etaFromPlan`, `etaDeadline`, `remainingMinutes`, `isStalled`, `formatMinutes`, `formatDuration`, `VERIFY_OVERHEAD_MINUTES`, `MIN_ETA_MINUTES`, `MAX_ETA_MINUTES`, `STALL_AFTER_MS`, `QUEUED_STALL_AFTER_MS` |

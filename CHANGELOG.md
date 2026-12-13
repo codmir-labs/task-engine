@@ -4,6 +4,11 @@
 
 * **analyze:** `PLAN_MAX_STEPS` (5) is exported: the most steps one analysis may plan, which `AnalysisSchema` enforces. A host that holds credits or budget before a run can price the run's worst case from it.
 * **run:** `EARLIER_OUTPUT_CHARS` (12,000) and `DELIVERABLE_CHARS` (40,000) are exported: how much of an earlier step's result a later step sees, and how much of the result the verifier sees. With them a host can estimate a run's input tokens before it starts.
+* **run:** `NOTES_MARKER` and `splitNotes(text)` are exported, and `runTask` returns `notes` next to `deliverable`.
+
+### Bug Fixes
+
+* **run:** a remark about an assumption no longer fails the run's own criteria. The final step writes the deliverable first and its notes after a `=== NOTES ===` line (`NOTES_MARKER`); the verifier judges only the deliverable, and `RunTaskResult.notes` carries the rest for the person. Before, "exactly one sentence" failed whenever the model added "Assumption: ..." under the sentence. `DEFAULT_EXECUTOR_SYSTEM` no longer asks every step to state its assumptions.
 
 ## 0.2.0 (2026-12-13)
 

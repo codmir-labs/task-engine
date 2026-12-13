@@ -10,6 +10,8 @@ export {
   buildVerifyPrompt,
   applyVerification,
   DEFAULT_EXECUTOR_SYSTEM,
+  NOTES_MARKER,
+  splitNotes,
   VERIFY_SYSTEM,
   STEP_MAX_TOKENS,
   VERIFY_MAX_TOKENS,
