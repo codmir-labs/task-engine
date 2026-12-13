@@ -1,8 +1,9 @@
 {
   "name": "@codmir/task-engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An LLM task as an executable unit: analyze, plan, execute, verify, with a trace of every step. Runs on any LLM, local or hosted.",
   "license": "Apache-2.0",
+  "author": "Codmir <hello@codmir.com>",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -25,7 +26,8 @@
     "build": "tsup src/index.ts --format cjs,esm --dts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "check:words": "node scripts/check-public-words.mjs",
+    "prepublishOnly": "npm run check:words && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "zod": "^4.0.0"
@@ -45,17 +47,22 @@
     "url": "https://github.com/codmir-labs/task-engine/issues"
   },
   "keywords": [
+    "codmir",
     "llm",
     "agent",
     "task",
+    "verification",
     "tracing",
-    "ai",
+    "eta",
+    "durable",
     "workflow",
+    "ai",
     "llama.cpp",
-    "ollama"
+    "ollama",
+    "vllm"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "sideEffects": false
 }

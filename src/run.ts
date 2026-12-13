@@ -23,6 +23,12 @@ export interface RunTaskOptions {
   system?: string;
   /** Called with every new state of the task; persist it here. */
   onUpdate: (task: Task) => Promise<void>;
+  /**
+   * Several runners may race for one queued task (a pool of workers, a workflow engine and a fallback). When given,
+   * `claim` replaces the first `onUpdate`: it must store the `running` state only if the stored task is still `queued`
+   * (a conditional write) and say whether it did. A runner that loses the race returns without running anything.
+   */
+  claim?: (running: Task) => Promise<boolean>;
   step?: StepRunner;
   now?: () => Date;
   stepMaxTokens?: number;
@@ -30,6 +36,8 @@ export interface RunTaskOptions {
 }
 
 export interface RunTaskResult {
+  /** False when the task was not queued, or another runner claimed it first: nothing ran. */
+  claimed: boolean;
   task: Task;
   /** The final step's text (or every step's, when the final one failed); "" when nothing was produced. */
   deliverable: string;
@@ -141,18 +149,24 @@ function deliverableOf(outputs: string[]): string {
  * returned as it is.
  */
 export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunTaskResult> {
-  if (initial.status !== "queued") return { task: initial, deliverable: "" };
+  if (initial.status !== "queued") return { claimed: false, task: initial, deliverable: "" };
   const now = opts.now ?? (() => new Date());
   const step: StepRunner = opts.step ?? ((_id, fn) => fn());
   const history = normalizeMessages(opts.history ?? []);
   const maxTokens = opts.stepMaxTokens ?? STEP_MAX_TOKENS;
 
-  let task = await step("start", async () => {
+  const started = await step("start", async () => {
     const at = now().toISOString();
     const t = withStatus({ ...initial, startedAt: at }, "running", at, "Running", "execute");
-    await opts.onUpdate(t);
+    if (opts.claim) {
+      if (!(await opts.claim(t))) return null;
+    } else {
+      await opts.onUpdate(t);
+    }
     return t;
   });
+  if (!started) return { claimed: false, task: initial, deliverable: "" };
+  let task: Task = started;
 
   const outputs: string[] = [];
   for (let i = 0; i < task.plan.length; i++) {
@@ -209,7 +223,7 @@ export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunT
   const deliverable = deliverableOf(outputs);
   const beforeVerify = task;
   task = await step("verify", async () => verify(beforeVerify, deliverable, opts, now));
-  return { task, deliverable };
+  return { claimed: true, task, deliverable };
 }
 
 async function verify(task: Task, deliverable: string, opts: RunTaskOptions, now: () => Date): Promise<Task> {
@@ -228,7 +242,7 @@ async function verify(task: Task, deliverable: string, opts: RunTaskOptions, now
       durationMs: Math.max(0, end.getTime() - startedAt.getTime()),
       ...extra.event,
     });
-    t = { ...t, verdict: { passed, summary: summary.slice(0, 600) }, completedAt: end.toISOString(), ...(extra.error ? { error: extra.error } : {}) };
+    t = { ...t, verdict: { passed, summary: summary.slice(0, 600) }, completedAt: end.toISOString(), ...(extra.error ? { error: extra.error.slice(0, 500) } : {}) };
     t = withStatus(t, passed ? "done" : "failed", end.toISOString(), passed ? "Done" : "Failed verification", "verify");
     const checked = TaskSchema.parse(t);
     await opts.onUpdate(checked);
