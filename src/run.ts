@@ -1,0 +1,265 @@
+import { z } from "zod";
+import { extractJson } from "./analyze";
+import type { LlmMessage, LlmProvider } from "./llm";
+import { TaskSchema, isTerminalStatus, type Task, type TaskCriterion } from "./schema";
+import { addUsage, appendTrace, previewOf, updateStep, withStatus, type PriceFn } from "./task";
+
+/**
+ * A durability boundary. The default just runs `fn`. A workflow engine passes its own (e.g. Inngest's `step.run`), so
+ * a finished step is not run again after a restart. Each boundary returns plain JSON, and everything between
+ * boundaries is a pure function of what they returned.
+ */
+export type StepRunner = <T>(id: string, fn: () => Promise<T>) => Promise<T>;
+
+export interface RunTaskOptions {
+  /** Runs the plan steps. */
+  provider: LlmProvider;
+  /** Checks the deliverable; defaults to `provider`. */
+  verifier?: LlmProvider;
+  verifierModel?: string;
+  /** The conversation before the request, oldest first. */
+  history?: LlmMessage[];
+  /** System prompt for the plan steps. */
+  system?: string;
+  /** Called with every new state of the task; persist it here. */
+  onUpdate: (task: Task) => Promise<void>;
+  step?: StepRunner;
+  now?: () => Date;
+  stepMaxTokens?: number;
+  price?: PriceFn;
+}
+
+export interface RunTaskResult {
+  task: Task;
+  /** The final step's text (or every step's, when the final one failed); "" when nothing was produced. */
+  deliverable: string;
+}
+
+export const STEP_MAX_TOKENS = 8192;
+export const VERIFY_MAX_TOKENS = 1500;
+const EARLIER_OUTPUT_CHARS = 12_000;
+const DELIVERABLE_CHARS = 40_000;
+
+export const DEFAULT_EXECUTOR_SYSTEM =
+  "You are an autonomous AI agent carrying out a task for a person, one planned step at a time. Work from what you have; state any assumption you make. Use Markdown.";
+
+export const VERIFY_SYSTEM = "You check a deliverable against success criteria. Reply with one JSON object and nothing else.";
+
+/** Drops leading assistant turns and merges consecutive same-role turns, so any backend accepts the history. */
+export function normalizeMessages(messages: LlmMessage[]): LlmMessage[] {
+  const out: LlmMessage[] = [];
+  for (const m of messages) {
+    if (!m.content.trim()) continue;
+    if (out.length === 0 && m.role === "assistant") continue;
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) out[out.length - 1] = { role: m.role, content: `${last.content}\n\n${m.content}` };
+    else out.push({ role: m.role, content: m.content });
+  }
+  return out;
+}
+
+function answeredBlock(task: Task): string {
+  const answered = task.questions.filter((q) => q.answer !== undefined);
+  if (answered.length === 0) return "";
+  return `\nThe person's answers to clarifying questions:\n${answered.map((q) => `- ${q.question}\n  Answer: ${q.answer}`).join("\n")}\n`;
+}
+
+export function buildStepPrompt(task: Task, index: number, earlier: string[]): string {
+  const plan = task.plan.map((s, i) => `${i + 1}. ${s.title}${i === index ? "   <- this step" : ""}`).join("\n");
+  const results = earlier
+    .map((out, i) => (out ? `### Step ${i + 1}: ${task.plan[i]?.title ?? ""}\n${out.slice(0, EARLIER_OUTPUT_CHARS)}` : ""))
+    .filter(Boolean)
+    .join("\n\n");
+  const last = index === task.plan.length - 1;
+  return `Task: ${task.title}
+
+The request:
+<request>
+${task.prompt}
+</request>
+${answeredBlock(task)}
+Plan:
+${plan}
+${results ? `\nResults of the earlier steps:\n${results}\n` : ""}
+Now do step ${index + 1}: "${task.plan[index]?.title ?? ""}".
+${last ? "This is the final step: write the complete deliverable for the person, ready to use. Give the result itself, not a description of the process." : "Write only this step's result; it is working material for the next steps."}`;
+}
+
+const VerificationSchema = z.object({
+  criteria: z.array(z.object({ index: z.number().int().min(1), passed: z.boolean(), note: z.string().max(500).optional() })),
+  summary: z.string().max(600),
+});
+
+export function buildVerifyPrompt(task: Task, deliverable: string): string {
+  return `Return JSON of this shape:
+{"criteria": [{"index": 1, "passed": true, "note": "..."}], "summary": "..."}
+
+The request:
+<request>
+${task.prompt}
+</request>
+${answeredBlock(task)}
+Criteria:
+${task.criteria.map((c, i) => `${i + 1}. ${c.description}`).join("\n")}
+
+Deliverable:
+<deliverable>
+${deliverable.slice(0, DELIVERABLE_CHARS)}
+</deliverable>
+
+Judge every criterion strictly but fairly, from the deliverable alone. note: one short sentence. summary: a one-sentence verdict.`;
+}
+
+/** Criteria with the verifier's verdicts applied; null when the reply cannot be read or leaves a criterion out. */
+export function applyVerification(criteria: TaskCriterion[], text: string): { criteria: TaskCriterion[]; summary: string } | null {
+  const parsed = VerificationSchema.safeParse(extractJson(text));
+  if (!parsed.success) return null;
+  const byIndex = new Map(parsed.data.criteria.map((c) => [c.index, c]));
+  if (criteria.some((_, i) => !byIndex.has(i + 1))) return null;
+  return {
+    criteria: criteria.map((c, i) => {
+      const v = byIndex.get(i + 1)!;
+      return { ...c, status: v.passed ? ("passed" as const) : ("failed" as const), ...(v.note ? { note: v.note.slice(0, 500) } : {}) };
+    }),
+    summary: parsed.data.summary.slice(0, 600),
+  };
+}
+
+function errorText(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 500);
+}
+
+function deliverableOf(outputs: string[]): string {
+  const last = outputs[outputs.length - 1];
+  if (last?.trim()) return last;
+  return outputs.filter((o) => o.trim()).join("\n\n");
+}
+
+/**
+ * EXECUTE then VERIFY a `queued` task. A failed step does not stop the run (the next steps still get a turn); the
+ * verdict decides. The task ends `done` only when every criterion passed, else `failed`. A task that is not queued is
+ * returned as it is.
+ */
+export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunTaskResult> {
+  if (initial.status !== "queued") return { task: initial, deliverable: "" };
+  const now = opts.now ?? (() => new Date());
+  const step: StepRunner = opts.step ?? ((_id, fn) => fn());
+  const history = normalizeMessages(opts.history ?? []);
+  const maxTokens = opts.stepMaxTokens ?? STEP_MAX_TOKENS;
+
+  let task = await step("start", async () => {
+    const at = now().toISOString();
+    const t = withStatus({ ...initial, startedAt: at }, "running", at, "Running", "execute");
+    await opts.onUpdate(t);
+    return t;
+  });
+
+  const outputs: string[] = [];
+  for (let i = 0; i < task.plan.length; i++) {
+    const current = task;
+    const earlier = [...outputs];
+    const planStep = current.plan[i];
+    const r = await step(`step-${planStep.id}`, async () => {
+      const startedAt = now();
+      let t = updateStep(current, planStep.id, { status: "running", startedAt: startedAt.toISOString() });
+      t = appendTrace(t, { at: startedAt.toISOString(), phase: "execute", kind: "started", label: planStep.title, stepId: planStep.id });
+      await opts.onUpdate(t);
+      try {
+        const res = await opts.provider.complete({
+          system: opts.system ?? DEFAULT_EXECUTOR_SYSTEM,
+          messages: normalizeMessages([...history, { role: "user", content: buildStepPrompt(t, i, earlier) }]),
+          maxTokens,
+        });
+        const end = now();
+        t = addUsage(t, res, opts.price);
+        t = updateStep(t, planStep.id, { status: "done", completedAt: end.toISOString(), output: previewOf(res.text) });
+        t = appendTrace(t, {
+          at: end.toISOString(),
+          phase: "execute",
+          kind: "finished",
+          label: planStep.title,
+          stepId: planStep.id,
+          model: res.model,
+          durationMs: Math.max(0, end.getTime() - startedAt.getTime()),
+          ...(res.inputTokens !== undefined ? { inputTokens: res.inputTokens } : {}),
+          ...(res.outputTokens !== undefined ? { outputTokens: res.outputTokens } : {}),
+        });
+        await opts.onUpdate(t);
+        return { task: t, output: res.text };
+      } catch (err) {
+        const end = now();
+        t = updateStep(t, planStep.id, { status: "failed", completedAt: end.toISOString(), error: errorText(err) });
+        t = appendTrace(t, {
+          at: end.toISOString(),
+          phase: "execute",
+          kind: "failed",
+          label: planStep.title,
+          stepId: planStep.id,
+          durationMs: Math.max(0, end.getTime() - startedAt.getTime()),
+          detail: errorText(err),
+        });
+        await opts.onUpdate(t);
+        return { task: t, output: "" };
+      }
+    });
+    task = r.task;
+    outputs.push(r.output);
+  }
+
+  const deliverable = deliverableOf(outputs);
+  const beforeVerify = task;
+  task = await step("verify", async () => verify(beforeVerify, deliverable, opts, now));
+  return { task, deliverable };
+}
+
+async function verify(task: Task, deliverable: string, opts: RunTaskOptions, now: () => Date): Promise<Task> {
+  const startedAt = now();
+  let t = withStatus(task, "verifying", startedAt.toISOString(), "Verifying against the success criteria", "verify");
+  await opts.onUpdate(t);
+
+  const finish = async (criteria: TaskCriterion[], summary: string, extra: { error?: string; event?: Partial<Parameters<typeof appendTrace>[1]> } = {}) => {
+    const end = now();
+    const passed = criteria.length > 0 && criteria.every((c) => c.status === "passed");
+    t = appendTrace({ ...t, criteria }, {
+      at: end.toISOString(),
+      phase: "verify",
+      kind: passed ? "finished" : "failed",
+      label: passed ? "Every criterion passed" : `${criteria.filter((c) => c.status !== "passed").length} of ${criteria.length} criteria failed`,
+      durationMs: Math.max(0, end.getTime() - startedAt.getTime()),
+      ...extra.event,
+    });
+    t = { ...t, verdict: { passed, summary: summary.slice(0, 600) }, completedAt: end.toISOString(), ...(extra.error ? { error: extra.error } : {}) };
+    t = withStatus(t, passed ? "done" : "failed", end.toISOString(), passed ? "Done" : "Failed verification", "verify");
+    const checked = TaskSchema.parse(t);
+    await opts.onUpdate(checked);
+    return checked;
+  };
+
+  const failAll = (note: string) => task.criteria.map((c) => ({ ...c, status: "failed" as const, note }));
+
+  if (!deliverable.trim()) {
+    return finish(failAll("No deliverable was produced."), "Every step failed, so there is nothing to check.", { error: "Every step failed." });
+  }
+  const verifier = opts.verifier ?? opts.provider;
+  try {
+    const res = await verifier.complete({
+      system: VERIFY_SYSTEM,
+      messages: [{ role: "user", content: buildVerifyPrompt(task, deliverable) }],
+      maxTokens: VERIFY_MAX_TOKENS,
+      ...(opts.verifierModel ? { model: opts.verifierModel } : {}),
+    });
+    t = addUsage(t, res, opts.price);
+    const tokens = {
+      model: res.model,
+      ...(res.inputTokens !== undefined ? { inputTokens: res.inputTokens } : {}),
+      ...(res.outputTokens !== undefined ? { outputTokens: res.outputTokens } : {}),
+    };
+    const applied = applyVerification(task.criteria, res.text);
+    if (!applied) return finish(failAll("The check could not be read."), "The verifier's answer could not be read.", { event: tokens });
+    return finish(applied.criteria, applied.summary, { event: tokens });
+  } catch (err) {
+    return finish(failAll("The check did not run."), `Verification failed: ${errorText(err)}`, { error: `Verification failed: ${errorText(err)}` });
+  }
+}
+
+export { isTerminalStatus };
