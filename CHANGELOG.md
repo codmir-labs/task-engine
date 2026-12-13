@@ -1,0 +1,24 @@
+## 0.2.0 (2026-12-13)
+
+### ⚠ BREAKING CHANGES
+
+* **engines:** Node 18 is no longer supported: `engines.node` is `>=20` (Node 18 has been end of life since 2025-04-30). CI builds and tests on Node 20, 22, 24 and 26.
+
+### Features
+
+* **run:** `claim(running)` lets runners race for one queued task. It replaces the first `onUpdate`: it must store the `running` state only if the stored task is still `queued` (a conditional write), and say whether it did. A runner that loses returns without calling a model. `RunTaskResult` has `claimed`, false when the task was not `queued` or another runner claimed it first.
+
+### Bug Fixes
+
+* **run:** a verifier error longer than the task's `error` field no longer breaks the run. The error, `Verification failed: <message>`, is cut to the field's 500 characters. Before, a hosted API's rate-limit error, which carries its JSON body, made the finished task fail its own schema check, and `runTask` threw with the task left `verifying`.
+
+### Documentation
+
+* The README follows the Codmir SDK's: how the loop works, the task and its trace (printed by the built package, [`examples/trace.mjs`](examples/trace.mjs)), runners, providers, configuration and limits. CONTRIBUTING, a code of conduct, issue templates and an API reference for AI assistants are new.
+* `npm run check:words` keeps every tracked file to public words, and CI runs it.
+
+## 0.1.0 (2026-12-13)
+
+### Features
+
+* First release: `analyzeTask`, `createTask`, `resumeWithAnswers` and `runTask` (analyze, plan, execute, verify), the task and trace schemas, the ETA helpers, stall detection, usage and cost, and an adapter for OpenAI-compatible servers.

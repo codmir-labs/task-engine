@@ -237,6 +237,23 @@ describe("runTask (EXECUTE -> VERIFY)", () => {
     expect(second.task.status).toBe("failed");
   });
 
+  it("a verifier error longer than the error field still ends the task failed, with the error cut to fit", async () => {
+    // A rate-limit error from a hosted API carries its whole JSON body in the message: well past the field's 500.
+    const rateLimited = new Error(`429 ${'{"type":"error","error":{"type":"rate_limit_error"}} '.repeat(20)}`);
+    const states: string[] = [];
+    const { task } = await runTask(queued(), {
+      provider: scripted(["a", "b"]),
+      verifier: scripted([rateLimited]),
+      onUpdate: async (t) => void states.push(t.status),
+      now: clock(),
+    });
+    expect(task.status).toBe("failed");
+    expect(task.error?.startsWith("Verification failed: 429")).toBe(true);
+    expect(task.error?.length).toBeLessThanOrEqual(500);
+    expect(TaskSchema.safeParse(task).success).toBe(true);
+    expect(states.at(-1)).toBe("failed");
+  });
+
   it("uses a separate verifier and model when given", async () => {
     const verifier = scripted([passAll], "small-model");
     const { task } = await runTask(queued(), { provider: scripted(["a", "b"]), verifier, verifierModel: "small", onUpdate: async () => {}, now: clock() });
@@ -244,11 +261,28 @@ describe("runTask (EXECUTE -> VERIFY)", () => {
     expect(task.trace.find((e) => e.phase === "verify" && e.kind === "finished")?.model).toBe("small");
   });
 
+  it("a runner that loses the claim runs nothing; the winner runs through onUpdate", async () => {
+    const loser = scripted([]);
+    const onUpdate = vi.fn(async () => {});
+    const lost = await runTask(queued(), { provider: loser, onUpdate, claim: async () => false, now: clock() });
+    expect(lost.claimed).toBe(false);
+    expect(lost.task.status).toBe("queued");
+    expect(loser.calls).toHaveLength(0);
+    expect(onUpdate).not.toHaveBeenCalled();
+    const claims: string[] = [];
+    const won = await runTask(queued(), { provider: scripted(["a", "b", passAll]), onUpdate, claim: async (t) => (claims.push(t.status), true), now: clock() });
+    expect(won.claimed).toBe(true);
+    expect(claims).toEqual(["running"]);
+    expect(won.task.status).toBe("done");
+    expect(onUpdate.mock.calls.map((c) => (c as unknown as [Task])[0].status)).not.toContain(undefined);
+  });
+
   it("does nothing to a task that is not queued", async () => {
     const asking = createTask({ id: "t3", prompt: "x", analysis: { ...plan2, needsInput: true, questions: ["?"] }, runner: { kind: "cloud" }, model: "m", now: T0 });
     const onUpdate = vi.fn();
     const r = await runTask(asking, { provider: scripted([]), onUpdate });
     expect(r.task).toBe(asking);
+    expect(r.claimed).toBe(false);
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
