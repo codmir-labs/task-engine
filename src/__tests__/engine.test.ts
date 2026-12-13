@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  PLAN_MAX_STEPS,
   TaskSchema,
   analyzeTask,
   applyVerification,
@@ -117,6 +118,13 @@ describe("ANALYZE", () => {
   it("rejects a reply that is not a plan", () => {
     expect(parseAnalysis("no json here")).toBeNull();
     expect(parseAnalysis(JSON.stringify({ ...plan2, steps: [] }))).toBeNull();
+  });
+  it("a plan has at most PLAN_MAX_STEPS steps, the number a run's worst case is priced from", () => {
+    const step = (n: number) => ({ title: `Step ${n}`, estimateMinutes: 1 });
+    const steps = (n: number) => Array.from({ length: n }, (_, i) => step(i + 1));
+    expect(PLAN_MAX_STEPS).toBe(5);
+    expect(parseAnalysis(JSON.stringify({ ...plan2, steps: steps(PLAN_MAX_STEPS) }))?.steps).toHaveLength(PLAN_MAX_STEPS);
+    expect(parseAnalysis(JSON.stringify({ ...plan2, steps: steps(PLAN_MAX_STEPS + 1) }))).toBeNull();
   });
   it("falls back to a one-step plan when the planner fails or answers garbage, and says why in the call", async () => {
     const broken = await analyzeTask(scripted([new Error("boom")]), { prompt: "Fix the login page\nmore detail" });

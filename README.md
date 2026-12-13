@@ -550,13 +550,13 @@ one criterion), `call.fellBack` says why, and the trace records the analysis as 
 
 | Limit | Value | Where |
 | --- | --- | --- |
-| Plan steps from one analysis | 1 to 5, each estimated at 0.1 to 240 minutes | `AnalysisSchema` |
+| Plan steps from one analysis | 1 to 5, each estimated at 0.1 to 240 minutes | `PLAN_MAX_STEPS`, `AnalysisSchema` |
 | Success criteria from one analysis | 1 to 4 | `AnalysisSchema` |
 | Questions from one analysis | up to 3 | `AnalysisSchema` |
 | Steps, criteria and questions on a task | up to 8, 8 and 5 | `TaskSchema` |
 | Tokens per call: analysis, step, check | 1,200, 8,192 and 1,500 | `ANALYZE_MAX_TOKENS`, `STEP_MAX_TOKENS` (`stepMaxTokens`), `VERIFY_MAX_TOKENS` |
-| An earlier step's result, as a later step sees it | the first 12,000 characters | [`src/run.ts`](src/run.ts) |
-| The result, as the verifier sees it | the first 40,000 characters | [`src/run.ts`](src/run.ts) |
+| An earlier step's result, as a later step sees it | the first 12,000 characters | `EARLIER_OUTPUT_CHARS` |
+| The result, as the verifier sees it | the first 40,000 characters | `DELIVERABLE_CHARS` |
 | A step's output kept on the task | the first 2,000 characters | `STEP_OUTPUT_PREVIEW_CHARS` |
 | Trace | 200 events, the first always kept | `TRACE_MAX_EVENTS` |
 | ETA | 1 to 480 minutes | `MIN_ETA_MINUTES`, `MAX_ETA_MINUTES` |
@@ -569,8 +569,8 @@ Everything is exported from the package root.
 
 | Group | Exports |
 | --- | --- |
-| Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS` |
-| Analyze | `analyzeTask`, `buildAnalyzePrompt`, `parseAnalysis`, `fallbackAnalysis`, `extractJson`, `AnalysisSchema`, `ANALYZE_SYSTEM`, `ANALYZE_MAX_TOKENS` |
+| Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS`, `EARLIER_OUTPUT_CHARS`, `DELIVERABLE_CHARS` |
+| Analyze | `analyzeTask`, `buildAnalyzePrompt`, `parseAnalysis`, `fallbackAnalysis`, `extractJson`, `AnalysisSchema`, `ANALYZE_SYSTEM`, `ANALYZE_MAX_TOKENS`, `PLAN_MAX_STEPS` |
 | Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `previewOf` |
 | ETA and time | `etaFromPlan`, `etaDeadline`, `remainingMinutes`, `isStalled`, `formatMinutes`, `formatDuration`, `VERIFY_OVERHEAD_MINUTES`, `MIN_ETA_MINUTES`, `MAX_ETA_MINUTES`, `STALL_AFTER_MS`, `QUEUED_STALL_AFTER_MS` |
 | Schemas | `TaskSchema`, `TaskStatusSchema`, `TaskRunnerSchema`, `TaskStepSchema`, `TaskStepStatusSchema`, `TaskCriterionSchema`, `TraceEventSchema`, `TaskUsageSchema`, `TaskQuestionSchema`, `TaskVerdictSchema`, `TASK_STATUSES`, `TERMINAL_TASK_STATUSES`, `TRACE_PHASES`, `TRACE_MAX_EVENTS`, `STEP_OUTPUT_PREVIEW_CHARS`, `isTerminalStatus` |

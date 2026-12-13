@@ -45,8 +45,8 @@ export interface RunTaskResult {
 
 export const STEP_MAX_TOKENS = 8192;
 export const VERIFY_MAX_TOKENS = 1500;
-const EARLIER_OUTPUT_CHARS = 12_000;
-const DELIVERABLE_CHARS = 40_000;
+export const EARLIER_OUTPUT_CHARS = 12_000;
+export const DELIVERABLE_CHARS = 40_000;
 
 export const DEFAULT_EXECUTOR_SYSTEM =
   "You are an autonomous AI agent carrying out a task for a person, one planned step at a time. Work from what you have; state any assumption you make. Use Markdown.";
