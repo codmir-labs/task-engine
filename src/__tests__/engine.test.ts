@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  NOTES_MARKER,
   PLAN_MAX_STEPS,
   TaskSchema,
   analyzeTask,
   applyVerification,
+  buildStepPrompt,
   createTask,
   etaDeadline,
   etaFromPlan,
@@ -17,6 +19,7 @@ import {
   parseAnalysis,
   remainingMinutes,
   resumeWithAnswers,
+  splitNotes,
   runTask,
   type Analysis,
   type LlmProvider,
@@ -360,5 +363,74 @@ describe("openAICompatibleProvider (local runners: llama.cpp, Ollama, vLLM)", ()
     await expect(bad.complete({ messages: [], maxTokens: 1 })).rejects.toThrow(/503/);
     const empty = openAICompatibleProvider({ baseUrl: "http://x/v1", model: "m", fetchImpl: (async () => new Response(JSON.stringify({ choices: [] }), { status: 200 })) as unknown as typeof fetch });
     await expect(empty.complete({ messages: [], maxTokens: 1 })).rejects.toThrow(/no message content/);
+  });
+});
+
+describe("notes after the deliverable", () => {
+  const sentence = "Waves fold the light into foam.";
+  const assumption = "Assumption: I read short as under ten words.";
+  const finalText = `${sentence}\n\n${NOTES_MARKER}\n${assumption}`;
+  const oneSentence = {
+    criteria: [{ index: 1, passed: true }, { index: 2, passed: true }],
+    summary: "ok",
+  };
+
+  /** A verifier that fails any deliverable of more than one sentence, as the one in the field did. */
+  function strictVerifier() {
+    const calls: LlmRequest[] = [];
+    const verifier: LlmProvider = {
+      name: "strict",
+      async complete(req) {
+        calls.push(req);
+        const text = /<deliverable>\n([\s\S]*?)\n<\/deliverable>/.exec(req.messages[0].content)?.[1] ?? "";
+        const sentences = text.split(/[.!?]+/).filter((p) => p.trim()).length;
+        const passed = sentences <= 1;
+        return { text: JSON.stringify({ ...oneSentence, criteria: oneSentence.criteria.map((c) => ({ ...c, passed })) }), model: "v" };
+      },
+    };
+    return Object.assign(verifier, { calls });
+  }
+
+  it("the final step's prompt names the marker and asks for the deliverable alone", () => {
+    const t = queued();
+    const last = buildStepPrompt(t, 1, ["draft"]);
+    expect(last).toContain(NOTES_MARKER);
+    expect(last).toMatch(/deliverable first and put nothing else in it/);
+    expect(buildStepPrompt(t, 0, [])).not.toContain(NOTES_MARKER);
+  });
+
+  it("splits into the deliverable and the notes, or keeps the whole text without a marker", () => {
+    expect(splitNotes(finalText)).toEqual({ deliverable: sentence, notes: assumption });
+    expect(splitNotes("no marker here")).toEqual({ deliverable: "no marker here", notes: "" });
+    expect(splitNotes(`text with ${NOTES_MARKER} inline`)).toEqual({ deliverable: `text with ${NOTES_MARKER} inline`, notes: "" });
+  });
+
+  it("an empty deliverable falls back to the steps' text, as before", async () => {
+    const verifier = strictVerifier();
+    const res = await runTask(queued(), {
+      provider: scripted(["first draft", `${NOTES_MARKER}\nonly notes`]),
+      verifier,
+      onUpdate: async () => {},
+      now: clock(),
+    });
+    expect(res.deliverable).toContain("first draft");
+    expect(res.notes).toBe("");
+  });
+
+  it("judges the deliverable without the notes, so a one-sentence answer with an assumption ends done", async () => {
+    const verifier = strictVerifier();
+    const res = await runTask(queued(), {
+      provider: scripted(["a draft", finalText]),
+      verifier,
+      onUpdate: async () => {},
+      now: clock(),
+    });
+    const prompt = verifier.calls[0].messages[0].content;
+    expect(prompt).toContain(sentence);
+    expect(prompt).not.toContain(assumption);
+    expect(prompt).not.toContain(NOTES_MARKER);
+    expect(res.task.status).toBe("done");
+    expect(res.deliverable).toBe(sentence);
+    expect(res.notes).toBe(assumption);
   });
 });

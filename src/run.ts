@@ -39,8 +39,10 @@ export interface RunTaskResult {
   /** False when the task was not queued, or another runner claimed it first: nothing ran. */
   claimed: boolean;
   task: Task;
-  /** The final step's text (or every step's, when the final one failed); "" when nothing was produced. */
+  /** What the verifier judged: the final step's text before the notes marker (or every step's, when the final one failed); "" when nothing was produced. */
   deliverable: string;
+  /** The final step's notes (its assumptions), never judged; "" when it wrote none. */
+  notes: string;
 }
 
 export const STEP_MAX_TOKENS = 8192;
@@ -48,8 +50,11 @@ export const VERIFY_MAX_TOKENS = 1500;
 export const EARLIER_OUTPUT_CHARS = 12_000;
 export const DELIVERABLE_CHARS = 40_000;
 
+/** The line that ends the deliverable in the final step's text; whatever follows it is notes and is never judged. */
+export const NOTES_MARKER = "=== NOTES ===";
+
 export const DEFAULT_EXECUTOR_SYSTEM =
-  "You are an autonomous AI agent carrying out a task for a person, one planned step at a time. Work from what you have; state any assumption you make. Use Markdown.";
+  "You are an autonomous AI agent carrying out a task for a person, one planned step at a time. Work from what you have. Use Markdown.";
 
 export const VERIFY_SYSTEM = "You check a deliverable against success criteria. Reply with one JSON object and nothing else.";
 
@@ -90,7 +95,7 @@ Plan:
 ${plan}
 ${results ? `\nResults of the earlier steps:\n${results}\n` : ""}
 Now do step ${index + 1}: "${task.plan[index]?.title ?? ""}".
-${last ? "This is the final step: write the complete deliverable for the person, ready to use. Give the result itself, not a description of the process." : "Write only this step's result; it is working material for the next steps."}`;
+${last ? `This is the final step: write the complete deliverable for the person, ready to use. Give the result itself, not a description of the process. Write the deliverable first and put nothing else in it: no preface, no comments, no assumptions. Only if you made an assumption, add after it a blank line, a line holding exactly ${NOTES_MARKER}, and then your notes. The notes are not checked against the success criteria.` : "Write only this step's result; it is working material for the next steps."}`;
 }
 
 const VerificationSchema = z.object({
@@ -137,10 +142,21 @@ function errorText(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).slice(0, 500);
 }
 
-function deliverableOf(outputs: string[]): string {
+/** Splits a final step's text at the notes marker line: the deliverable before it, the notes after it ("" when there are none). */
+export function splitNotes(text: string): { deliverable: string; notes: string } {
+  const at = text.split("\n").findIndex((line) => line.trim() === NOTES_MARKER);
+  if (at < 0) return { deliverable: text, notes: "" };
+  const lines = text.split("\n");
+  return { deliverable: lines.slice(0, at).join("\n").trim(), notes: lines.slice(at + 1).join("\n").trim() };
+}
+
+function deliverableOf(outputs: string[]): { deliverable: string; notes: string } {
   const last = outputs[outputs.length - 1];
-  if (last?.trim()) return last;
-  return outputs.filter((o) => o.trim()).join("\n\n");
+  if (last?.trim()) {
+    const split = splitNotes(last);
+    if (split.deliverable.trim()) return split;
+  }
+  return { deliverable: outputs.filter((o) => o.trim()).join("\n\n"), notes: "" };
 }
 
 /**
@@ -149,7 +165,7 @@ function deliverableOf(outputs: string[]): string {
  * returned as it is.
  */
 export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunTaskResult> {
-  if (initial.status !== "queued") return { claimed: false, task: initial, deliverable: "" };
+  if (initial.status !== "queued") return { claimed: false, task: initial, deliverable: "", notes: "" };
   const now = opts.now ?? (() => new Date());
   const step: StepRunner = opts.step ?? ((_id, fn) => fn());
   const history = normalizeMessages(opts.history ?? []);
@@ -165,7 +181,7 @@ export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunT
     }
     return t;
   });
-  if (!started) return { claimed: false, task: initial, deliverable: "" };
+  if (!started) return { claimed: false, task: initial, deliverable: "", notes: "" };
   let task: Task = started;
 
   const outputs: string[] = [];
@@ -220,10 +236,10 @@ export async function runTask(initial: Task, opts: RunTaskOptions): Promise<RunT
     outputs.push(r.output);
   }
 
-  const deliverable = deliverableOf(outputs);
+  const { deliverable, notes } = deliverableOf(outputs);
   const beforeVerify = task;
   task = await step("verify", async () => verify(beforeVerify, deliverable, opts, now));
-  return { claimed: true, task, deliverable };
+  return { claimed: true, task, deliverable, notes };
 }
 
 async function verify(task: Task, deliverable: string, opts: RunTaskOptions, now: () => Date): Promise<Task> {
