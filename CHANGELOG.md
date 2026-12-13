@@ -1,3 +1,10 @@
+## Unreleased
+
+### Features
+
+* **analyze:** `PLAN_MAX_STEPS` (5) is exported: the most steps one analysis may plan, which `AnalysisSchema` enforces. A host that holds credits or budget before a run can price the run's worst case from it.
+* **run:** `EARLIER_OUTPUT_CHARS` (12,000) and `DELIVERABLE_CHARS` (40,000) are exported: how much of an earlier step's result a later step sees, and how much of the result the verifier sees. With them a host can estimate a run's input tokens before it starts.
+
 ## 0.2.0 (2026-12-13)
 
 ### ⚠ BREAKING CHANGES

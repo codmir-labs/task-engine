@@ -3,6 +3,9 @@ import type { LlmMessage, LlmProvider, LlmResponse } from "./llm";
 import type { AnalyzeCall } from "./task";
 
 /** What ANALYZE decides: a title, whether the giver must answer questions first, the plan and how "done" is checked. */
+/** The most steps a plan may have: the run's worst case (and the credit hold that covers it) is priced from it. */
+export const PLAN_MAX_STEPS = 5;
+
 export const AnalysisSchema = z.object({
   title: z.string().trim().min(1).max(120),
   needsInput: z.boolean(),
@@ -10,7 +13,7 @@ export const AnalysisSchema = z.object({
   steps: z
     .array(z.object({ title: z.string().trim().min(1).max(160), estimateMinutes: z.number().min(0.1).max(240) }))
     .min(1)
-    .max(5),
+    .max(PLAN_MAX_STEPS),
   criteria: z.array(z.string().trim().min(1).max(300)).min(1).max(4),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
