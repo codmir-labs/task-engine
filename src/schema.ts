@@ -23,6 +23,8 @@ export const TaskRunnerSchema = z.object({
   kind: z.enum(["cloud", "local"]),
   /** A display name, e.g. the team runner's name. */
   label: z.string().max(80).optional(),
+  /** The id of the machine the task is pinned to, when the host pinned it to one. */
+  id: z.string().min(1).max(64).optional(),
 });
 export type TaskRunner = z.infer<typeof TaskRunnerSchema>;
 
