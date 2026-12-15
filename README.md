@@ -15,14 +15,14 @@
 </p>
 
 <p align="center">
-  <a href="#typescript"><img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white"></a>
-  <a href="#the-task"><img alt="Zod 4" src="https://img.shields.io/badge/Zod-4-3E67B1?style=flat-square&logo=zod&logoColor=white"></a>
-  <a href="#openai-compatible-servers"><img alt="OpenAI-compatible servers" src="https://img.shields.io/badge/OpenAI-compatible-412991?style=flat-square"></a>
-  <a href="#openai-compatible-servers"><img alt="llama.cpp server" src="https://img.shields.io/badge/llama.cpp-server-000000?style=flat-square"></a>
-  <a href="#openai-compatible-servers"><img alt="Ollama" src="https://img.shields.io/badge/Ollama-%2Fv1-000000?style=flat-square&logo=ollama&logoColor=white"></a>
-  <a href="#openai-compatible-servers"><img alt="vLLM" src="https://img.shields.io/badge/vLLM-OpenAI%20server-30A2FF?style=flat-square"></a>
-  <a href="#durable-runs"><img alt="Durable step boundaries" src="https://img.shields.io/badge/durable-step%20boundaries-14B8A6?style=flat-square"></a>
-  <a href="#the-trace"><img alt="A trace of up to 200 events" src="https://img.shields.io/badge/trace-200%20events-06B6D4?style=flat-square"></a>
+  <a href="#typescript"><img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-171717?style=flat-square&logo=typescript&logoColor=white"></a>
+  <a href="#the-task"><img alt="Zod 4" src="https://img.shields.io/badge/Zod-4-171717?style=flat-square&logo=zod&logoColor=white"></a>
+  <a href="#openai-compatible-servers"><img alt="OpenAI-compatible servers" src="https://img.shields.io/badge/OpenAI-compatible-171717?style=flat-square"></a>
+  <a href="#openai-compatible-servers"><img alt="llama.cpp server" src="https://img.shields.io/badge/llama.cpp-server-171717?style=flat-square"></a>
+  <a href="#openai-compatible-servers"><img alt="Ollama" src="https://img.shields.io/badge/Ollama-%2Fv1-171717?style=flat-square&logo=ollama&logoColor=white"></a>
+  <a href="#openai-compatible-servers"><img alt="vLLM" src="https://img.shields.io/badge/vLLM-OpenAI%20server-171717?style=flat-square"></a>
+  <a href="#durable-runs"><img alt="Durable step boundaries" src="https://img.shields.io/badge/durable-step%20boundaries-171717?style=flat-square"></a>
+  <a href="#the-trace"><img alt="A trace of up to 200 events" src="https://img.shields.io/badge/trace-200%20events-171717?style=flat-square"></a>
 </p>
 
 <p align="center">

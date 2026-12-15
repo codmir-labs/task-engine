@@ -10,6 +10,10 @@
 
 * **run:** a remark about an assumption no longer fails the run's own criteria. The final step writes the deliverable first and its notes after a `=== NOTES ===` line (`NOTES_MARKER`); the verifier judges only the deliverable, and `RunTaskResult.notes` carries the rest for the person. Before, "exactly one sentence" failed whenever the model added "Assumption: ..." under the sentence. `DEFAULT_EXECUTOR_SYSTEM` no longer asks every step to state its assumptions.
 
+### Documentation
+
+* **docs:** the README and its icons are one black and white, with no brand colours: the icon tiles, the hero accent and the badges.
+
 ## 0.2.0 (2026-12-13)
 
 ### ⚠ BREAKING CHANGES
