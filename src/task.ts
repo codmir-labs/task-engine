@@ -155,3 +155,17 @@ export function markStalled(task: Task, now: Date): Task {
   const failed = withStatus({ ...task, error: "The task stopped responding.", completedAt: at }, "failed", at, "Stopped responding: no runner progress");
   return TaskSchema.parse(failed);
 }
+
+/**
+ * Ends a task because the person who gave it asked for that. What its finished steps produced stays; a step that was
+ * still running goes back to `pending`, since its result will not be kept.
+ */
+export function markStopped(task: Task, now: Date): Task {
+  const at = now.toISOString();
+  const plan = task.plan.map((s) => {
+    if (s.status !== "running") return s;
+    const { startedAt: _startedAt, ...rest } = s;
+    return { ...rest, status: "pending" as const };
+  });
+  return TaskSchema.parse(withStatus({ ...task, plan, completedAt: at }, "stopped", at, "Stopped by the person who asked for it"));
+}

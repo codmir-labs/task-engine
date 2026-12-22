@@ -275,8 +275,12 @@ stateDiagram-v2
     verifying --> failed: a criterion failed, or the check failed
     running --> failed: stalled 10 min
     queued --> failed: stalled 15 min
+    queued --> stopped: the giver stops it
+    running --> stopped: the giver stops it
+    verifying --> stopped: the giver stops it
     done --> [*]
     failed --> [*]
+    stopped --> [*]
 ```
 
 | Status | Meaning | Set by |
@@ -287,6 +291,7 @@ stateDiagram-v2
 | `verifying` | The result is checked against the criteria | `runTask` |
 | `done` | Every criterion passed | `runTask` |
 | `failed` | A criterion failed, nothing was produced, the check failed or could not be read, or the task stalled | `runTask`, `markStalled` |
+| `stopped` | The giver ended it before its last step did | `markStopped` |
 
 ## The task
 
@@ -408,6 +413,17 @@ now)` ends it `failed` with `The task stopped responding.` Check when you read a
 
 ```ts
 if (isStalled(task, new Date())) await saveTask(markStalled(task, new Date()));
+```
+
+### Stopping a task
+
+`markStopped(task, now)` ends a task because the person who gave it asked for that. What its finished steps produced
+stays, and a step that was still running goes back to `pending`. The run itself does not know: refuse its later writes,
+for example by throwing from `onUpdate` once the stored task is `stopped`. `runTask` then ends before the next model
+call.
+
+```ts
+await saveTask(markStopped(task, new Date()));
 ```
 
 ### Questions first
@@ -574,7 +590,7 @@ Everything is exported from the package root.
 | --- | --- |
 | Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS`, `EARLIER_OUTPUT_CHARS`, `DELIVERABLE_CHARS`, `NOTES_MARKER`, `splitNotes` |
 | Analyze | `analyzeTask`, `buildAnalyzePrompt`, `parseAnalysis`, `fallbackAnalysis`, `extractJson`, `AnalysisSchema`, `ANALYZE_SYSTEM`, `ANALYZE_MAX_TOKENS`, `PLAN_MAX_STEPS` |
-| Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `previewOf` |
+| Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `markStopped`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `previewOf` |
 | ETA and time | `etaFromPlan`, `etaDeadline`, `remainingMinutes`, `isStalled`, `formatMinutes`, `formatDuration`, `VERIFY_OVERHEAD_MINUTES`, `MIN_ETA_MINUTES`, `MAX_ETA_MINUTES`, `STALL_AFTER_MS`, `QUEUED_STALL_AFTER_MS` |
 | Schemas | `TaskSchema`, `TaskStatusSchema`, `TaskRunnerSchema`, `TaskStepSchema`, `TaskStepStatusSchema`, `TaskCriterionSchema`, `TraceEventSchema`, `TaskUsageSchema`, `TaskQuestionSchema`, `TaskVerdictSchema`, `TASK_STATUSES`, `TERMINAL_TASK_STATUSES`, `TRACE_PHASES`, `TRACE_MAX_EVENTS`, `STEP_OUTPUT_PREVIEW_CHARS`, `isTerminalStatus` |
 | Providers | `openAICompatibleProvider` |

@@ -55,7 +55,8 @@ const result = await runTask(task, { provider: llm, onUpdate: save, claim });
 ## Statuses
 
 `needs_input` → `queued` → `running` → `verifying` → `done` or `failed`. A stalled task (10 minutes without progress
-while running or verifying, 15 while queued) is ended `failed` by `markStalled`.
+while running or verifying, 15 while queued) is ended `failed` by `markStalled`. A task its giver ends early is ended
+`stopped` by `markStopped`; refuse the run's later writes yourself, for example by throwing from `onUpdate`.
 
 ## Task shape
 

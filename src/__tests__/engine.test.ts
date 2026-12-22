@@ -13,7 +13,9 @@ import {
   formatDuration,
   formatMinutes,
   isStalled,
+  isTerminalStatus,
   markStalled,
+  markStopped,
   normalizeMessages,
   openAICompatibleProvider,
   parseAnalysis,
@@ -432,5 +434,26 @@ describe("notes after the deliverable", () => {
     expect(res.task.status).toBe("done");
     expect(res.deliverable).toBe(sentence);
     expect(res.notes).toBe(assumption);
+  });
+});
+
+describe("markStopped", () => {
+  it("ends the task, keeps what finished, and puts the running step back with no start time", async () => {
+    const seen: Task[] = [];
+    const queued = createTask({ id: "t", prompt: "p", analysis: plan2, runner: { kind: "cloud" }, model: "m", now: T0 });
+    await runTask(queued, { provider: scripted(["draft", "final", "x"]), now: clock(), onUpdate: async (t) => void seen.push(t) });
+    const midway = seen.find((t) => t.plan[0].status === "done" && t.plan[1].status === "running")!;
+    const stopped = markStopped(midway, new Date("2026-12-13T13:00:00.000Z"));
+
+    expect(stopped.status).toBe("stopped");
+    expect(isTerminalStatus(stopped.status)).toBe(true);
+    expect(stopped.completedAt).toBe("2026-12-13T13:00:00.000Z");
+    expect(stopped.plan[0]).toEqual(midway.plan[0]);
+    expect(stopped.plan[1]).toMatchObject({ status: "pending" });
+    expect(stopped.plan[1]).not.toHaveProperty("startedAt");
+    expect(stopped.usage).toEqual(midway.usage);
+    expect(stopped.trace.slice(0, -1)).toEqual(midway.trace);
+    expect(stopped.trace.at(-1)).toMatchObject({ kind: "status", status: "stopped", label: "Stopped by the person who asked for it" });
+    expect(remainingMinutes(stopped, T0)).toBeNull();
   });
 });
