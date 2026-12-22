@@ -11,12 +11,13 @@ import { z } from "zod";
  * - `verifying`: checking the deliverable against its success criteria.
  * - `done`: every criterion passed.
  * - `failed`: a criterion failed, the run broke, or it stopped responding.
+ * - `stopped`: the person who gave the task ended it before its last step did.
  */
-export const TASK_STATUSES = ["needs_input", "queued", "running", "verifying", "done", "failed"] as const;
+export const TASK_STATUSES = ["needs_input", "queued", "running", "verifying", "done", "failed", "stopped"] as const;
 export const TaskStatusSchema = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
-export const TERMINAL_TASK_STATUSES: readonly TaskStatus[] = ["done", "failed"];
+export const TERMINAL_TASK_STATUSES: readonly TaskStatus[] = ["done", "failed", "stopped"];
 
 /** Where the task runs: `cloud` is the hosted runner; `local` is a runner the team operates against its own LLM. */
 export const TaskRunnerSchema = z.object({
