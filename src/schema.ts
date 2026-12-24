@@ -81,8 +81,12 @@ export const TaskUsageSchema = z.object({
   calls: z.number().int().nonnegative(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
-  /** Set by a runner that knows its prices; a local runner may leave it out. Billed after the run. */
+  /** Set by a runner that knows its prices; a local runner may leave it out. Billed after the run, without `settled`. */
   costUsd: z.number().nonnegative().optional(),
+  /** The part of the numbers above that the bill after the run leaves out: it was paid at once, or is free. */
+  settled: z
+    .object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), costUsd: z.number().nonnegative() })
+    .optional(),
 });
 export type TaskUsage = z.infer<typeof TaskUsageSchema>;
 

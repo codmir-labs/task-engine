@@ -446,7 +446,8 @@ With `answered` given, the planner may not ask again, so the task always comes b
 
 Every model call adds its tokens to `task.usage`. Pass `price(model, inputTokens, outputTokens)` to `runTask`, and to
 `createTask` for the analysis call, and the engine keeps `usage.costUsd` as well, so a hosted runner can bill after
-the run. A local runner can leave it out.
+the run. A local runner can leave it out. `settleUsage` names a call that was paid at once, or is free, in
+`usage.settled`, which the bill after the run leaves out.
 
 ```ts
 // Your prices, in US dollars per million tokens.
@@ -551,6 +552,7 @@ one criterion), `call.fellBack` says why, and the trace records the analysis as 
 | `prompt` | The request |
 | `history` | The conversation before it; the planner sees its last 12,000 characters |
 | `answered` | The questions already asked and their answers; the planner may not ask again |
+| `current` | With `answered`: the plan the task has. The planner keeps it when the answers only give the missing facts, and the outcome then says `kept` |
 
 ### `createTask` input
 
@@ -590,7 +592,7 @@ Everything is exported from the package root.
 | --- | --- |
 | Run | `runTask`, `normalizeMessages`, `buildStepPrompt`, `buildVerifyPrompt`, `applyVerification`, `DEFAULT_EXECUTOR_SYSTEM`, `VERIFY_SYSTEM`, `STEP_MAX_TOKENS`, `VERIFY_MAX_TOKENS`, `EARLIER_OUTPUT_CHARS`, `DELIVERABLE_CHARS`, `NOTES_MARKER`, `splitNotes` |
 | Analyze | `analyzeTask`, `buildAnalyzePrompt`, `parseAnalysis`, `fallbackAnalysis`, `extractJson`, `AnalysisSchema`, `ANALYZE_SYSTEM`, `ANALYZE_MAX_TOKENS`, `PLAN_MAX_STEPS` |
-| Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `markStopped`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `previewOf` |
+| Task state, each returning a new task | `createTask`, `resumeWithAnswers`, `markStalled`, `markStopped`, `appendTrace`, `withStatus`, `updateStep`, `addUsage`, `settleUsage`, `previewOf` |
 | ETA and time | `etaFromPlan`, `etaDeadline`, `remainingMinutes`, `isStalled`, `formatMinutes`, `formatDuration`, `VERIFY_OVERHEAD_MINUTES`, `MIN_ETA_MINUTES`, `MAX_ETA_MINUTES`, `STALL_AFTER_MS`, `QUEUED_STALL_AFTER_MS` |
 | Schemas | `TaskSchema`, `TaskStatusSchema`, `TaskRunnerSchema`, `TaskStepSchema`, `TaskStepStatusSchema`, `TaskCriterionSchema`, `TraceEventSchema`, `TaskUsageSchema`, `TaskQuestionSchema`, `TaskVerdictSchema`, `TASK_STATUSES`, `TERMINAL_TASK_STATUSES`, `TRACE_PHASES`, `TRACE_MAX_EVENTS`, `STEP_OUTPUT_PREVIEW_CHARS`, `isTerminalStatus` |
 | Providers | `openAICompatibleProvider` |

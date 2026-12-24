@@ -36,6 +36,7 @@ export function addUsage(task: Task, response: Pick<LlmResponse, "model" | "inpu
   const outputTokens = response.outputTokens ?? 0;
   const cost = price ? price(response.model, inputTokens, outputTokens) : undefined;
   const usage = {
+    ...task.usage,
     calls: task.usage.calls + 1,
     inputTokens: task.usage.inputTokens + inputTokens,
     outputTokens: task.usage.outputTokens + outputTokens,
@@ -44,6 +45,19 @@ export function addUsage(task: Task, response: Pick<LlmResponse, "model" | "inpu
       : {}),
   };
   return { ...task, usage };
+}
+
+/** Marks one call that `addUsage` counted as settled: the bill after the run leaves it out. */
+export function settleUsage(task: Task, response: Pick<LlmResponse, "model" | "inputTokens" | "outputTokens">, price: PriceFn): Task {
+  const inputTokens = response.inputTokens ?? 0;
+  const outputTokens = response.outputTokens ?? 0;
+  const before = task.usage.settled ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  const settled = {
+    inputTokens: before.inputTokens + inputTokens,
+    outputTokens: before.outputTokens + outputTokens,
+    costUsd: before.costUsd + price(response.model, inputTokens, outputTokens),
+  };
+  return { ...task, usage: { ...task.usage, settled } };
 }
 
 export function previewOf(text: string): string {
@@ -130,10 +144,10 @@ export function createTask(input: CreateTaskInput): Task {
 }
 
 /**
- * The giver answered a `needs_input` task: record the answer on every open question, take the new plan from the
- * re-analysis (which saw the answers) and queue the task.
+ * The giver answered a `needs_input` task: record the answer on every open question, take the plan from the
+ * re-analysis (which saw the answers) and queue the task. `kept`: that plan is the one the task had.
  */
-export function resumeWithAnswers(task: Task, input: { answer: string; analysis: Analysis; now: Date; analyzeCall?: AnalyzeCall; price?: PriceFn }): Task {
+export function resumeWithAnswers(task: Task, input: { answer: string; analysis: Analysis; now: Date; analyzeCall?: AnalyzeCall; price?: PriceFn; kept?: boolean }): Task {
   const at = input.now.toISOString();
   const answer = input.answer.slice(0, 4000);
   let next: Task = {
@@ -144,7 +158,7 @@ export function resumeWithAnswers(task: Task, input: { answer: string; analysis:
   };
   next = appendTrace(next, { at, phase: "analyze", kind: "note", label: "Answers received" });
   if (input.analyzeCall) next = addUsage(next, input.analyzeCall, input.price);
-  next = appendTrace(next, analysisTrace(at, input.analyzeCall, `Re-planned: ${next.plan.length} step${next.plan.length === 1 ? "" : "s"}, ETA ${next.etaMinutes} min`));
+  next = appendTrace(next, analysisTrace(at, input.analyzeCall, `${input.kept ? "Plan kept" : "Re-planned"}: ${next.plan.length} step${next.plan.length === 1 ? "" : "s"}, ETA ${next.etaMinutes} min`));
   next = withStatus(next, "queued", at, "Queued for a runner", "plan");
   return TaskSchema.parse(next);
 }
