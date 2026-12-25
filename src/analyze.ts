@@ -30,6 +30,8 @@ export interface AnalyzeInput {
   history?: LlmMessage[];
   /** Questions already asked and the giver's answer; when present the planner may not ask again. */
   answered?: Array<{ question: string; answer: string }>;
+  /** With `answered`: the plan the task has. The planner keeps it unless the person now wants something else. */
+  current?: Pick<Analysis, "title" | "steps" | "criteria">;
 }
 
 function historyBlock(history: LlmMessage[] | undefined): string {
@@ -48,9 +50,12 @@ export function buildAnalyzePrompt(input: AnalyzeInput): string {
   const answered = input.answered?.length
     ? `\n\nThe person already answered your questions:\n${input.answered.map((a, i) => `Q${i + 1}: ${a.question}\nA: ${a.answer}`).join("\n")}`
     : "";
-  return `${historyBlock(input.history)}The request:\n<request>\n${input.prompt}\n</request>${answered}
+  const current = input.current
+    ? `\n\nYou already wrote this plan:\n${JSON.stringify({ title: input.current.title, steps: input.current.steps, criteria: input.current.criteria })}\n\nThe agent gets the answers together with this plan. When they only give the facts you asked for, or leave the choice to the agent, reply with exactly {"keep": true}. Write a new plan only when the person now wants something else than the request says, so that the title, a step or a check of this plan would be wrong.`
+    : "";
+  return `${historyBlock(input.history)}The request:\n<request>\n${input.prompt}\n</request>${answered}${current}
 
-Return JSON of this shape:
+${input.current ? "For a new plan, return" : "Return"} JSON of this shape:
 {"title": "...", "needsInput": false, "questions": [], "steps": [{"title": "...", "estimateMinutes": 1.5}], "criteria": ["..."]}
 
 Rules:
@@ -72,6 +77,9 @@ export function extractJson(text: string): unknown {
     return null;
   }
 }
+
+/** The planner's word that the plan it was shown still fits. */
+const KeepSchema = z.object({ keep: z.literal(true) });
 
 /** The model's reply as an Analysis, normalised; null when it is not one. */
 export function parseAnalysis(text: string, opts: { answered?: boolean } = {}): Analysis | null {
@@ -100,6 +108,8 @@ export function fallbackAnalysis(prompt: string): Analysis {
 export interface AnalyzeOutcome {
   analysis: Analysis;
   call: AnalyzeCall;
+  /** The planner kept `current`, and `analysis` is that plan: it wrote none. */
+  kept?: true;
 }
 
 /** ANALYZE: one model call that plans the task. Never throws: an unusable or failed call falls back to a one-step plan. */
@@ -119,8 +129,9 @@ export async function analyzeTask(provider: LlmProvider, input: AnalyzeInput, op
   } catch (err) {
     problem = `Planner call failed: ${err instanceof Error ? err.message : String(err)}`;
   }
-  const parsed = response ? parseAnalysis(response.text, { answered: Boolean(input.answered?.length) }) : null;
-  if (response && !parsed) problem = "The planner's reply was not a usable plan";
+  const kept = Boolean(response && input.current && KeepSchema.safeParse(extractJson(response.text)).success);
+  const parsed = response && !kept ? parseAnalysis(response.text, { answered: Boolean(input.answered?.length) }) : null;
+  if (response && !parsed && !kept) problem = "The planner's reply was not a usable plan";
   const call: AnalyzeCall = {
     model: response?.model ?? opts.model ?? provider.name,
     durationMs: clock() - started,
@@ -128,5 +139,6 @@ export async function analyzeTask(provider: LlmProvider, input: AnalyzeInput, op
     ...(response?.outputTokens !== undefined ? { outputTokens: response.outputTokens } : {}),
     ...(problem ? { fellBack: problem } : {}),
   };
+  if (kept) return { analysis: { ...input.current!, needsInput: false, questions: [] }, call, kept: true };
   return { analysis: parsed ?? fallbackAnalysis(input.prompt), call };
 }

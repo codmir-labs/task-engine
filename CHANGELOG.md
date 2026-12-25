@@ -6,6 +6,8 @@
 * **run:** `EARLIER_OUTPUT_CHARS` (12,000) and `DELIVERABLE_CHARS` (40,000) are exported: how much of an earlier step's result a later step sees, and how much of the result the verifier sees. With them a host can estimate a run's input tokens before it starts.
 * **task:** `markStopped(task, now)` ends a task because its giver asked for that, with the new status `stopped`. `TASK_STATUSES` and `TERMINAL_TASK_STATUSES` have it too, so code that lists every status needs one more case.
 * **run:** `NOTES_MARKER` and `splitNotes(text)` are exported, and `runTask` returns `notes` next to `deliverable`.
+* **analyze:** `analyzeTask` takes `current`, the plan the task has, next to `answered`. When the answers only give the missing facts, the planner keeps that plan and writes no second one: the outcome has `kept: true`. `resumeWithAnswers` takes `kept` too and says "Plan kept" in the trace.
+* **task:** `settleUsage(task, response, price)` names a call that was paid at once, or is free, in `usage.settled`, so that the bill after a run can leave it out.
 
 ### Bug Fixes
 

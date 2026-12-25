@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  addUsage,
   NOTES_MARKER,
   PLAN_MAX_STEPS,
   TaskSchema,
@@ -21,6 +22,7 @@ import {
   parseAnalysis,
   remainingMinutes,
   resumeWithAnswers,
+  settleUsage,
   splitNotes,
   runTask,
   type Analysis,
@@ -146,10 +148,35 @@ describe("ANALYZE", () => {
     expect(p.calls[0].model).toBe("planner");
     expect(p.calls[0].messages[0].content).toContain("A: TypeScript");
     expect(p.calls[0].messages[0].content).toContain("needsInput must be false");
+    expect(p.calls[0].messages[0].content).not.toContain("You already wrote this plan");
+  });
+  it("shown the plan it has, the planner keeps it, or writes a new one", async () => {
+    const input = { prompt: "x", answered: [{ question: "Which?", answer: "TypeScript" }], current: { title: "Old", steps: plan2.steps, criteria: plan2.criteria } };
+    const p = scripted(['Sure: {"keep": true}', JSON.stringify(plan2), '{"keep": false}']);
+    const kept = await analyzeTask(p, input);
+    expect(p.calls[0].messages[0].content).toContain('You already wrote this plan:\n{"title":"Old"');
+    expect(kept).toMatchObject({ kept: true, analysis: { title: "Old", steps: plan2.steps, needsInput: false, questions: [] } });
+    expect(kept.call.fellBack).toBeUndefined();
+    const changed = await analyzeTask(p, input);
+    expect(changed.kept).toBeUndefined();
+    expect(changed.analysis.title).toBe(plan2.title);
+    expect((await analyzeTask(p, input)).call.fellBack).toMatch(/not a usable plan/);
+    // Without a plan to keep the word means nothing.
+    expect((await analyzeTask(scripted(['{"keep": true}']), { prompt: "x" })).call.fellBack).toMatch(/not a usable plan/);
   });
 });
 
 describe("createTask / resumeWithAnswers", () => {
+  it("a settled call stays in the usage and is named apart, also when more calls follow", () => {
+    const price = (_m: string, i: number, o: number) => (i + o) / 1000;
+    const call = { model: "planner", inputTokens: 50, outputTokens: 10 };
+    let t = createTask({ id: "t1", prompt: "x", analysis: plan2, runner: { kind: "cloud" }, model: "m", now: T0, analyzeCall: { ...call, durationMs: 1 }, price });
+    t = settleUsage(t, call, price);
+    t = addUsage(t, { model: "m", inputTokens: 100, outputTokens: 100 }, price);
+    expect(t.usage).toEqual({ calls: 2, inputTokens: 150, outputTokens: 110, costUsd: 0.26, settled: { inputTokens: 50, outputTokens: 10, costUsd: 0.06 } });
+    expect(settleUsage(t, call, price).usage.settled).toEqual({ inputTokens: 100, outputTokens: 20, costUsd: 0.12 });
+    expect(TaskSchema.parse(t).usage).toEqual(t.usage);
+  });
   it("queues a clear request with its plan, criteria, ETA, usage and trace", () => {
     const t = createTask({
       id: "t1",
