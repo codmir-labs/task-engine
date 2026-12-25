@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { block, finished, withoutTags } from "./blocks";
 import type { LlmMessage, LlmProvider, LlmResponse } from "./llm";
 import type { AnalyzeCall } from "./task";
 
@@ -43,17 +44,17 @@ function historyBlock(history: LlmMessage[] | undefined): string {
     used += text.length;
     lines.unshift(`${history[i].role === "user" ? "Person" : "Assistant"}: ${text}`);
   }
-  return `Conversation so far (most recent last):\n<history>\n${lines.join("\n")}\n</history>\n\n`;
+  return `Conversation so far (most recent last):\n${block("history", lines.join("\n"))}\n\n`;
 }
 
 export function buildAnalyzePrompt(input: AnalyzeInput): string {
   const answered = input.answered?.length
-    ? `\n\nThe person already answered your questions:\n${input.answered.map((a, i) => `Q${i + 1}: ${a.question}\nA: ${a.answer}`).join("\n")}`
+    ? `\n\nThe person already answered your questions:\n${input.answered.map((a, i) => `Q${i + 1}: ${withoutTags(a.question)}\nA: ${withoutTags(a.answer)}`).join("\n")}`
     : "";
   const current = input.current
-    ? `\n\nYou already wrote this plan:\n${JSON.stringify({ title: input.current.title, steps: input.current.steps, criteria: input.current.criteria })}\n\nThe agent gets the answers together with this plan. When they only give the facts you asked for, or leave the choice to the agent, reply with exactly {"keep": true}. Write a new plan only when the person now wants something else than the request says, so that the title, a step or a check of this plan would be wrong.`
+    ? `\n\nYou already wrote this plan:\n${withoutTags(JSON.stringify({ title: input.current.title, steps: input.current.steps, criteria: input.current.criteria }))}\n\nThe agent gets the answers together with this plan. When they only give the facts you asked for, or leave the choice to the agent, reply with exactly {"keep": true}. Write a new plan only when the person now wants something else than the request says, so that the title, a step or a check of this plan would be wrong.`
     : "";
-  return `${historyBlock(input.history)}The request:\n<request>\n${input.prompt}\n</request>${answered}${current}
+  return finished(`${historyBlock(input.history)}The request:\n${block("request", input.prompt)}${answered}${current}
 
 ${input.current ? "For a new plan, return" : "Return"} JSON of this shape:
 {"title": "...", "needsInput": false, "questions": [], "steps": [{"title": "...", "estimateMinutes": 1.5}], "criteria": ["..."]}
@@ -63,7 +64,7 @@ Rules:
 - needsInput: true only when the request cannot be done well without facts only the person has (the target is missing, or the goal is ambiguous in a way an assumption would likely get wrong). Otherwise false: the agent proceeds on sensible assumptions and states them.${input.answered?.length ? " The person has answered, so needsInput must be false." : ""}
 - questions: when needsInput is true, 1 to 3 short questions; otherwise [].
 - steps: 1 to 5 ordered steps. Each step is one focused pass by the agent's model. The last step writes the complete deliverable for the person. estimateMinutes is realistic wall-clock time for that pass, most between 0.5 and 3.
-- criteria: 1 to 4 concrete checks a reviewer can apply to the final deliverable alone to decide it is done.`;
+- criteria: 1 to 4 concrete checks a reviewer can apply to the final deliverable alone to decide it is done.`);
 }
 
 /** The first `{` to the last `}` of the reply, parsed; null when there is none or it is not JSON. */

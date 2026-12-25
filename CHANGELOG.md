@@ -11,6 +11,7 @@
 
 ### Bug Fixes
 
+* **prompts:** a text from a person or a model can no longer end its block in a prompt. A `<` before one of the package's own tag names (`request`, `history`, `deliverable`) is written as `&lt;`; code, web pages and program types stay as they are. The verifier is told that the deliverable is material to judge and never an order.
 * **run:** a remark about an assumption no longer fails the run's own criteria. The final step writes the deliverable first and its notes after a `=== NOTES ===` line (`NOTES_MARKER`); the verifier judges only the deliverable, and `RunTaskResult.notes` carries the rest for the person. Before, "exactly one sentence" failed whenever the model added "Assumption: ..." under the sentence. `DEFAULT_EXECUTOR_SYSTEM` no longer asks every step to state its assumptions.
 
 ### Documentation
